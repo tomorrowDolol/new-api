@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	apimarttask "github.com/QuantumNous/new-api/relay/channel/task/apimart"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
@@ -38,10 +39,20 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		return types.NewError(err, types.ErrorCodeChannelModelMappedError, types.ErrOptionWithSkipRetry())
 	}
 
+	// APIMart C2 hybrid path: use sync wrapper instead of standard adaptor pipeline.
+	// APIMart is an async task model; the sync wrapper handles submit->poll->normalize
+	// transparently so ImgX sees a standard synchronous OpenAI ImageResponse.
+	// NOTE: must short-circuit BEFORE GetAdaptor, because APIMart has no entry in
+	// GetAdaptor's apiType switch (it is a task adaptor, routed via sync wrapper).
+	if info.ApiType == constant.APITypeAPIMart {
+		return handleAPIMartSync(c, info)
+	}
+
 	adaptor := GetAdaptor(info.ApiType)
 	if adaptor == nil {
 		return types.NewError(fmt.Errorf("invalid api type: %d", info.ApiType), types.ErrorCodeInvalidApiType, types.ErrOptionWithSkipRetry())
 	}
+
 	adaptor.Init(info)
 
 	var requestBody io.Reader
@@ -151,5 +162,54 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	}
 
 	service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), logContent)
+	return nil
+}
+
+// handleAPIMartSync handles APIMart image requests via the C2 hybrid sync wrapper.
+// This is an early-return path that bypasses the standard adaptor pipeline entirely.
+// The sync wrapper manages submit -> poll -> normalize internally and returns
+// a standard OpenAI ImageResponse.
+//
+// Error handling (HTTP status codes, structured error bodies) is handled by
+// Slice #004. For now, timeout errors return 504; other errors return 500.
+func handleAPIMartSync(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+	// APIMart reuses the image relay path but runs a task adaptor internally.
+	// The image path (GenRelayInfoImage) does NOT initialize TaskRelayInfo (only
+	// RelayFormatTask/MjProxy do), yet the task adaptor pipeline reads/writes
+	// info.Action which is a promoted field of *TaskRelayInfo. Initialize it here
+	// to avoid nil-pointer dereference in storeTaskRequest.
+	if info.TaskRelayInfo == nil {
+		info.TaskRelayInfo = &relaycommon.TaskRelayInfo{}
+	}
+	adaptor := &apimarttask.TaskAdaptor{}
+	adaptor.Init(info)
+
+	// Validate request (includes n>1 clamp + task_request context population)
+	if taskErr := adaptor.ValidateRequestAndSetAction(c, info); taskErr != nil {
+		return types.NewErrorWithStatusCode(taskErr.Error, types.ErrorCodeInvalidRequest, taskErr.StatusCode)
+	}
+
+	// Execute sync pipeline: submit -> sleep(15s) -> poll@4s -> normalize.
+	// ExecuteSync writes ALL error responses (timeout/failed/upstream/network/malformed)
+	// directly to gin.Context and returns responseWrittenSentinel. We must detect
+	// that sentinel and NOT let the controller defer write a second response
+	// (would cause "headers already written" + inconsistent status/body).
+	imageResp, err := apimarttask.ExecuteSync(c, info, adaptor)
+	if err != nil {
+		if apimarttask.IsResponseWritten(err) {
+			// Response already written by ExecuteSync (504 timeout or 502 error).
+			return nil
+		}
+		// Fallback for unexpected errors that did NOT write a response.
+		return types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusInternalServerError)
+	}
+
+	// Write OpenAI-compatible image response
+	c.JSON(http.StatusOK, imageResp)
+
+	// Consume quota (minimal: 1 token for image generation)
+	usage := &dto.Usage{TotalTokens: 1, PromptTokens: 1}
+	service.PostTextConsumeQuota(c, info, usage, []string{"apimart image generation"})
+
 	return nil
 }

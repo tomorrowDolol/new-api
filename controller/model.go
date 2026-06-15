@@ -35,6 +35,9 @@ func init() {
 		if i == constant.APITypeAIProxyLibrary {
 			continue
 		}
+		if i == constant.APITypeAPIMart {
+			continue // APIMart 走 TaskAdaptor + C2 sync wrapper(image_handler 快速路径),无同步 relay adaptor
+		}
 		adaptor := relay.GetAdaptor(i)
 		channelName := adaptor.GetChannelName()
 		modelNames := adaptor.GetModelList()
@@ -101,6 +104,9 @@ func init() {
 			ChannelType: i,
 		}}
 		adaptor := relay.GetAdaptor(apiType)
+		if adaptor == nil {
+			continue // APIMart 等纯异步任务型无同步 relay adaptor
+		}
 		adaptor.Init(meta)
 		channelId2Models[i] = adaptor.GetModelList()
 	}
