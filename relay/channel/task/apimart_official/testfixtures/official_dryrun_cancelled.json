@@ -1,0 +1,13 @@
+{
+  "_comment": "cancelled is a real official terminal state. POST /v1/tasks/{id}/cancel returns 404 (no主动 cancel endpoint) — cancelled can only be received passively. Must be treated as TERMINAL failure (not polled to 600s timeout). Source: GAP-official-channel-fields.md §1.5. NOTE: no real captured body — /cancel 404'd, so this is the documented shape the state machine must handle.",
+  "_source": "GAP-official-channel-fields.md §1.5 (2026-06-18)",
+  "_synthesized": true,
+  "response": {
+    "code": 200,
+    "data": {
+      "id": "task_cancelled_sample",
+      "status": "cancelled"
+    }
+  },
+  "_expected_state_machine": "terminal FAILURE — reason 'task cancelled by upstream'"
+}

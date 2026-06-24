@@ -1,0 +1,15 @@
+{
+  "_comment": "Official channel honors output_format=jpeg — the completed URL ends in .jpg, proving output_format is a real field (not decorative). Source: GAP-official-channel-fields.md §1.2.",
+  "_source": "GAP-official-channel-fields.md §1.2 (2026-06-18)",
+  "request_field_evidence": {"output_format": "jpeg", "output_compression": 80},
+  "response": {
+    "code": 200,
+    "data": {
+      "id": "task_jpeg_sample",
+      "status": "completed",
+      "result": {
+        "images": [{"url": ["https://cdn.apimart.ai/.../generated_0.jpg"]}]
+      }
+    }
+  }
+}

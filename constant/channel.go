@@ -55,7 +55,8 @@ const (
 	ChannelTypeSora           = 55
 	ChannelTypeReplicate      = 56
 	ChannelTypeCodex          = 57
-	ChannelTypeAPIMart        = 58
+	ChannelTypeAPIMart             = 58
+	ChannelTypeAPIMartOfficial     = 59
 	ChannelTypeDummy          // this one is only for count, do not add any channel after this
 
 )
@@ -120,6 +121,7 @@ var ChannelBaseURLs = []string{
 	"https://api.replicate.com",                 //56
 	"https://chatgpt.com",                       //57
 	"https://api.apimart.ai",                    //58
+	"https://api.apimart.ai",                    //59
 }
 
 var ChannelTypeNames = map[int]string{
@@ -177,7 +179,8 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeSora:           "Sora",
 	ChannelTypeReplicate:      "Replicate",
 	ChannelTypeCodex:          "Codex",
-	ChannelTypeAPIMart:        "APIMart",
+	ChannelTypeAPIMart:             "APIMart",
+	ChannelTypeAPIMartOfficial:     "APIMart Official",
 }
 
 func GetChannelTypeName(channelType int) string {

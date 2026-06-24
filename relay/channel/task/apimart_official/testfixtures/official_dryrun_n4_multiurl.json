@@ -1,0 +1,34 @@
+{
+  "_comment": "P0 REGRESSION SAMPLE — REAL CAPTURED RESPONSE (2026-06-22 dry-run via 10.8.8.132 proxy). Official channel n=4 packs 4 URLs into a SINGLE image entry's url array (not 4 separate image entries). The self-operated normalizer takes only url[0] and would LOSE images 2-4. The official response_normalizer fully expands images[].url[]. This is the exact upstream shape, captured against prod api.apimart.ai.",
+  "_source": "REAL dry-run 2026-06-22 via 10.8.8.132 proxy (task_01KVPYYZTTXGZ490NKYQJJCM7G)",
+  "_p0_regression": true,
+  "_captured_at": "2026-06-22",
+  "response": {
+    "code": 200,
+    "data": {
+      "actual_time": 19,
+      "completed": 1782108375,
+      "cost": 0.018952,
+      "created": 1782108356,
+      "credits_cost": 0.18952,
+      "estimated_time": 60,
+      "id": "task_01KVPYYZTTXGZ490NKYQJJCM7G",
+      "progress": 100,
+      "result": {
+        "images": [
+          {
+            "expires_at": 1782194775,
+            "url": [
+              "https://upload.apib.ai/f/image/task_01KVPYYZTTXGZ490NKYQJJCM7G_0.png",
+              "https://upload.apib.ai/f/image/task_01KVPYYZTTXGZ490NKYQJJCM7G_1.png",
+              "https://upload.apib.ai/f/image/task_01KVPYYZTTXGZ490NKYQJJCM7G_2.png",
+              "https://upload.apib.ai/f/image/task_01KVPYYZTTXGZ490NKYQJJCM7G_3.png"
+            ]
+          }
+        ]
+      },
+      "status": "completed"
+    }
+  },
+  "_expected_flatten_count": 4
+}

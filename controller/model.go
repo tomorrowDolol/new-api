@@ -38,6 +38,9 @@ func init() {
 		if i == constant.APITypeAPIMart {
 			continue // APIMart 走 TaskAdaptor + C2 sync wrapper(image_handler 快速路径),无同步 relay adaptor
 		}
+		if i == constant.APITypeAPIMartOfficial {
+			continue // APIMart Official (type=59) 同样走 TaskAdaptor + official sync wrapper,无同步 relay adaptor
+		}
 		adaptor := relay.GetAdaptor(i)
 		channelName := adaptor.GetChannelName()
 		modelNames := adaptor.GetModelList()

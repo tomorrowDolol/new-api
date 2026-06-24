@@ -1,0 +1,16 @@
+{
+  "_comment": "Golden sample from 2026-06-18 dry-run against api.apimart.ai with prod key. Submit ack for gpt-image-2-official. Source: GAP-official-channel-fields.md §1.1.",
+  "_source": "GAP-official-channel-fields.md §1.1 (2026-06-18)",
+  "request": {
+    "model": "gpt-image-2-official",
+    "prompt": "a tiny red circle",
+    "size": "1024x1024",
+    "resolution": "2k",
+    "quality": "high",
+    "n": 1
+  },
+  "response": {
+    "code": 200,
+    "data": [{"status": "submitted", "task_id": "task_01KVCJXP3P4RAGQPWXE6A0JZ4G"}]
+  }
+}

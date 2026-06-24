@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	apimarttask "github.com/QuantumNous/new-api/relay/channel/task/apimart"
+	apimartofficialtask "github.com/QuantumNous/new-api/relay/channel/task/apimart_official"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
@@ -46,6 +47,9 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	// GetAdaptor's apiType switch (it is a task adaptor, routed via sync wrapper).
 	if info.ApiType == constant.APITypeAPIMart {
 		return handleAPIMartSync(c, info)
+	}
+	if info.ApiType == constant.APITypeAPIMartOfficial {
+		return handleAPIMartOfficialSync(c, info)
 	}
 
 	adaptor := GetAdaptor(info.ApiType)
@@ -210,6 +214,38 @@ func handleAPIMartSync(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAP
 	// Consume quota (minimal: 1 token for image generation)
 	usage := &dto.Usage{TotalTokens: 1, PromptTokens: 1}
 	service.PostTextConsumeQuota(c, info, usage, []string{"apimart image generation"})
+
+	return nil
+}
+
+// handleAPIMartOfficialSync handles OFFICIAL APIMart channel (type=59,
+// gpt-image-2-official) image requests via the official sync wrapper. Mirrors
+// handleAPIMartSync's structure but invokes apimart_official.ExecuteSync, which
+// owns the official request DTO (12 fields), n clamp [1,4], and the n>1 flatten
+// normalizer. The self-operated channel (58) is untouched.
+func handleAPIMartOfficialSync(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+	if info.TaskRelayInfo == nil {
+		info.TaskRelayInfo = &relaycommon.TaskRelayInfo{}
+	}
+	adaptor := &apimartofficialtask.TaskAdaptor{}
+	adaptor.Init(info)
+
+	if taskErr := adaptor.ValidateRequestAndSetAction(c, info); taskErr != nil {
+		return types.NewErrorWithStatusCode(taskErr.Error, types.ErrorCodeInvalidRequest, taskErr.StatusCode)
+	}
+
+	imageResp, err := apimartofficialtask.ExecuteSync(c, info, adaptor)
+	if err != nil {
+		if apimartofficialtask.IsResponseWritten(err) {
+			return nil
+		}
+		return types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusInternalServerError)
+	}
+
+	c.JSON(http.StatusOK, imageResp)
+
+	usage := &dto.Usage{TotalTokens: 1, PromptTokens: 1}
+	service.PostTextConsumeQuota(c, info, usage, []string{"apimart official image generation"})
 
 	return nil
 }

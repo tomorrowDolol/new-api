@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -104,17 +105,32 @@ var webpSignature = []byte{'R', 'I', 'F', 'F', 0x00, 0x00, 0x00, 0x00, 'W', 'E',
 var gifSignature = []byte{'G', 'I', 'F', '8', '9', 'a'}
 
 // ============================
-// Tests: extractImageFromMultipart
+// Tests: extractImagesFromMultipart + readFileHeader
 // ============================
 
-func TestExtractImageFromMultipart_PNG(t *testing.T) {
+// extractFirst is a test helper: collect all image FileHeaders, read the first,
+// and return its (bytes, mime). Mirrors the old single-file extract behavior.
+func extractFirst(t *testing.T, c *gin.Context) ([]byte, string) {
+	t.Helper()
+	headers, err := extractImagesFromMultipart(c)
+	if err != nil {
+		t.Fatalf("extractImagesFromMultipart: %v", err)
+	}
+	if len(headers) == 0 {
+		return nil, ""
+	}
+	b, m, err := readFileHeader(headers[0])
+	if err != nil {
+		t.Fatalf("readFileHeader: %v", err)
+	}
+	return b, m
+}
+
+func TestExtractImagesFromMultipart_PNG(t *testing.T) {
 	imageData := append(pngSignature, make([]byte, 256)...)
 	c := createMultipartContext(t, "image", "test.png", "image/png", imageData)
 
-	fileBytes, mimeType, err := extractImageFromMultipart(c)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	fileBytes, mimeType := extractFirst(t, c)
 	if len(fileBytes) != len(imageData) {
 		t.Errorf("expected %d bytes, got %d", len(imageData), len(fileBytes))
 	}
@@ -123,46 +139,37 @@ func TestExtractImageFromMultipart_PNG(t *testing.T) {
 	}
 }
 
-func TestExtractImageFromMultipart_JPEG(t *testing.T) {
+func TestExtractImagesFromMultipart_JPEG(t *testing.T) {
 	imageData := append(jpegSignature, make([]byte, 128)...)
 	c := createMultipartContext(t, "image", "photo.jpg", "image/jpeg", imageData)
 
-	_, mimeType, err := extractImageFromMultipart(c)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	_, mimeType := extractFirst(t, c)
 	if mimeType != "image/jpeg" {
 		t.Errorf("expected MIME image/jpeg, got %s", mimeType)
 	}
 }
 
-func TestExtractImageFromMultipart_WebP(t *testing.T) {
+func TestExtractImagesFromMultipart_WebP(t *testing.T) {
 	imageData := append(webpSignature, make([]byte, 64)...)
 	c := createMultipartContext(t, "image", "art.webp", "image/webp", imageData)
 
-	_, mimeType, err := extractImageFromMultipart(c)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	_, mimeType := extractFirst(t, c)
 	if mimeType != "image/webp" {
 		t.Errorf("expected MIME image/webp, got %s", mimeType)
 	}
 }
 
-func TestExtractImageFromMultipart_GIF(t *testing.T) {
+func TestExtractImagesFromMultipart_GIF(t *testing.T) {
 	imageData := append(gifSignature, make([]byte, 32)...)
 	c := createMultipartContext(t, "image", "anim.gif", "image/gif", imageData)
 
-	_, mimeType, err := extractImageFromMultipart(c)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	_, mimeType := extractFirst(t, c)
 	if mimeType != "image/gif" {
 		t.Errorf("expected MIME image/gif, got %s", mimeType)
 	}
 }
 
-func TestExtractImageFromMultipart_FieldPriority(t *testing.T) {
+func TestExtractImagesFromMultipart_FieldPriority(t *testing.T) {
 	// Test that "image" field takes priority over "image[]"
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
@@ -182,21 +189,22 @@ func TestExtractImageFromMultipart_FieldPriority(t *testing.T) {
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	c.Request = req
 
-	fileBytes, _, err := extractImageFromMultipart(c)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	fileBytes, _ := extractFirst(t, c)
 	if string(fileBytes) != "primary-data" {
 		t.Errorf("expected primary data from 'image' field, got %q", string(fileBytes))
 	}
 }
 
-func TestExtractImageFromMultipart_TooLarge(t *testing.T) {
+func TestExtractImagesFromMultipart_TooLarge(t *testing.T) {
 	// Create a 21 MB payload (exceeds 20MB limit)
 	largeData := make([]byte, 21*1024*1024)
 	c := createMultipartContext(t, "image", "huge.png", "image/png", largeData)
 
-	_, _, err := extractImageFromMultipart(c)
+	headers, err := extractImagesFromMultipart(c)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	_, _, err = readFileHeader(headers[0])
 	if err == nil {
 		t.Fatal("expected error for oversized image, got nil")
 	}
@@ -205,7 +213,7 @@ func TestExtractImageFromMultipart_TooLarge(t *testing.T) {
 	}
 }
 
-func TestExtractImageFromMultipart_NoImageField(t *testing.T) {
+func TestExtractImagesFromMultipart_NoImageField(t *testing.T) {
 	// Multipart form with only text fields, no file fields
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
@@ -220,19 +228,16 @@ func TestExtractImageFromMultipart_NoImageField(t *testing.T) {
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	c.Request = req
 
-	fileBytes, mimeType, err := extractImageFromMultipart(c)
+	headers, err := extractImagesFromMultipart(c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fileBytes != nil {
-		t.Errorf("expected nil fileBytes when no image field present")
-	}
-	if mimeType != "" {
-		t.Errorf("empty mimeType expected, got %s", mimeType)
+	if len(headers) != 0 {
+		t.Errorf("expected no file headers when no image field present, got %d", len(headers))
 	}
 }
 
-func TestExtractImageFromMultipart_EmptyForm(t *testing.T) {
+func TestExtractImagesFromMultipart_EmptyForm(t *testing.T) {
 	// No multipart data at all
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
@@ -241,12 +246,12 @@ func TestExtractImageFromMultipart_EmptyForm(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/images/edits", nil)
 	c.Request = req
 
-	fileBytes, mimeType, err := extractImageFromMultipart(c)
+	headers, err := extractImagesFromMultipart(c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fileBytes != nil || mimeType != "" {
-		t.Errorf("expected (nil, \"\", nil) for empty request, got (%d bytes, %q)", len(fileBytes), mimeType)
+	if len(headers) != 0 {
+		t.Errorf("expected no file headers for empty request, got %d", len(headers))
 	}
 }
 
@@ -415,6 +420,130 @@ func TestBuildImageToImageRequest_MIMEFallbackToExtension(t *testing.T) {
 	}
 	if !strings.HasPrefix(genReq.ImageUrls[0], "data:image/jpeg;base64,") {
 		t.Errorf("expected JPEG MIME from .jpeg extension fallback, got: %s", genReq.ImageUrls[0][:45])
+	}
+}
+
+// ============================
+// Tests: multiple reference images (image[] repeated field)
+// ============================
+
+// createMultipartContextMulti builds a multipart form with N files under the
+// SAME field name (e.g. "image[]" repeated), mirroring how the OpenAI Node SDK
+// serializes an array of images for images.edit. Returns a gin.Context with
+// the form parsed.
+func createMultipartContextMulti(t *testing.T, fieldName string, images [][]byte) *gin.Context {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	for i, img := range images {
+		part, err := writer.CreateFormFile(fieldName, fmt.Sprintf("ref-%d.png", i))
+		if err != nil {
+			t.Fatalf("create form file %s[%d]: %v", fieldName, i, err)
+		}
+		if _, err := part.Write(img); err != nil {
+			t.Fatalf("write form file %s[%d]: %v", fieldName, i, err)
+		}
+	}
+	writer.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/images/edits", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	c.Request = req
+	return c
+}
+
+// Multiple images under "image[]" must ALL be encoded into ImageUrls, not just
+// the first one. This reproduces the bug where only ref[0] reaches APIMart.
+func TestBuildImageToImageRequest_MultipleImagesViaBracketField(t *testing.T) {
+	img1 := append(pngSignature, []byte("IMG-ONE")...)
+	img2 := append(pngSignature, []byte("IMG-TWO")...)
+	img3 := append(pngSignature, []byte("IMG-THREE")...)
+	c := createMultipartContextMulti(t, "image[]", [][]byte{img1, img2, img3})
+	info := mockRelayInfo(relayconstant.RelayModeImagesEdits)
+
+	genReq, err := BuildImageToImageRequest(c, info, minimalBaseReq())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(genReq.ImageUrls) != 3 {
+		t.Fatalf("expected 3 image_urls (all refs), got %d — only the first ref reaches APIMart", len(genReq.ImageUrls))
+	}
+	// Each entry must be a valid PNG data URL
+	for i, u := range genReq.ImageUrls {
+		if !strings.HasPrefix(u, "data:image/png;base64,") {
+			t.Errorf("ImageUrls[%d] not a PNG data URL: %s", i, u[:min(40, len(u))])
+		}
+	}
+}
+
+// Multiple images under plain "image" field (also legal: same key repeated)
+// must also all be encoded.
+func TestBuildImageToImageRequest_MultipleImagesViaPlainField(t *testing.T) {
+	img1 := append(pngSignature, []byte("A")...)
+	img2 := append(pngSignature, []byte("B")...)
+	c := createMultipartContextMulti(t, "image", [][]byte{img1, img2})
+	info := mockRelayInfo(relayconstant.RelayModeImagesEdits)
+
+	genReq, err := BuildImageToImageRequest(c, info, minimalBaseReq())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(genReq.ImageUrls) != 2 {
+		t.Fatalf("expected 2 image_urls, got %d", len(genReq.ImageUrls))
+	}
+}
+
+// When both "image" and "image[]" exist, the higher-priority "image" field is
+// used and ALL of its files are collected (no mixing across keys).
+func TestBuildImageToImageRequest_FieldPriorityWithMultipleFiles(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	// lower priority "image[]" with 1 file
+	p, _ := writer.CreateFormFile("image[]", "fallback.png")
+	p.Write(append(pngSignature, []byte("FALLBACK")...))
+	// higher priority "image" with 2 files
+	p, _ = writer.CreateFormFile("image", "primary-a.png")
+	p.Write(append(pngSignature, []byte("PRIMARY-A")...))
+	p, _ = writer.CreateFormFile("image", "primary-b.png")
+	p.Write(append(pngSignature, []byte("PRIMARY-B")...))
+	writer.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/images/edits", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	c.Request = req
+
+	info := mockRelayInfo(relayconstant.RelayModeImagesEdits)
+	genReq, err := BuildImageToImageRequest(c, info, minimalBaseReq())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(genReq.ImageUrls) != 2 {
+		t.Fatalf("expected 2 image_urls from priority 'image' field, got %d", len(genReq.ImageUrls))
+	}
+}
+
+// A single oversized image among many must still trigger the 400 error path.
+func TestBuildImageToImageRequest_MultipleImagesOneTooLarge(t *testing.T) {
+	ok := append(pngSignature, make([]byte, 64)...)
+	huge := make([]byte, 21*1024*1024)
+	c := createMultipartContextMulti(t, "image[]", [][]byte{ok, huge})
+	info := mockRelayInfo(relayconstant.RelayModeImagesEdits)
+
+	_, err := BuildImageToImageRequest(c, info, minimalBaseReq())
+	if err == nil {
+		t.Fatal("expected error when one of multiple images exceeds 20MB")
+	}
+	var httpErr *taskHTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusBadRequest {
+		t.Errorf("expected 400 taskHTTPError, got %T: %v", err, err)
 	}
 }
 

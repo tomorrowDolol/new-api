@@ -1,0 +1,22 @@
+{
+  "_comment": "mask_url is a real feature — upstream actively downloads the mask. Without image_urls, it returns build_request_failed (HTTP 404 on mask download). Proves mask requires ≥1 image_urls. Source: GAP-official-channel-fields.md §1.4.",
+  "_source": "GAP-official-channel-fields.md §1.4 (2026-06-18)",
+  "request": {
+    "model": "gpt-image-2-official",
+    "prompt": "edit bg",
+    "mask_url": "https://example.com/mask.png"
+  },
+  "_note": "no image_urls present — upstream rejects",
+  "response": {
+    "code": 200,
+    "data": {
+      "id": "task_mask_404",
+      "status": "failed",
+      "error": {
+        "message": "prepare mask_url failed: failed to download image: HTTP 404",
+        "code": 400,
+        "type": "build_request_failed"
+      }
+    }
+  }
+}
